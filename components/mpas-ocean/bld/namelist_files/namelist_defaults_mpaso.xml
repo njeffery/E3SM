@@ -821,6 +821,11 @@
 <config_ecosysTracers_diagnostic_fields_level4>.false.</config_ecosysTracers_diagnostic_fields_level4>
 <config_ecosysTracers_diagnostic_fields_level5>.false.</config_ecosysTracers_diagnostic_fields_level5>
 <config_use_ecosysTracers_iron_solubility_file>.false.</config_use_ecosysTracers_iron_solubility_file>
+<config_ecosys_fesed_option>'file'</config_ecosys_fesed_option>
+<config_ecosys_fesed_fe_to_c>6.8e-4</config_ecosys_fesed_fe_to_c>
+<config_ecosys_fesed_scale>1.0</config_ecosys_fesed_scale>
+<config_ecosys_fesed_oxic_flux>0.0</config_ecosys_fesed_oxic_flux>
+<config_ecosys_fesed_timescale_days>365.0</config_ecosys_fesed_timescale_days>
 
 <!-- tracer_forcing_freshwaterTracers -->
 <config_use_freshwaterTracers>.false.</config_use_freshwaterTracers>

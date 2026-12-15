@@ -1249,6 +1249,11 @@ if ($ice_bgc eq 'ice_bgc' ) {
 add_default($nl, 'config_use_ecosysTracers_river_inputs_from_coupler');
 add_default($nl, 'config_use_ecosysTracers_atm_dust_from_coupler');
 add_default($nl, 'config_use_ecosysTracers_iron_solubility_file');
+add_default($nl, 'config_ecosys_fesed_option');
+add_default($nl, 'config_ecosys_fesed_fe_to_c');
+add_default($nl, 'config_ecosys_fesed_scale');
+add_default($nl, 'config_ecosys_fesed_oxic_flux');
+add_default($nl, 'config_ecosys_fesed_timescale_days');
 
 ####################################################
 # Namelist group: tracer_forcing_freshwaterTracers #

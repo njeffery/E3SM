@@ -57,6 +57,7 @@ module ocn_tracer_ecosys
              ocn_tracer_ecosys_surface_flux_compute,  &
              ocn_get_ecosysData,  &
              ocn_ecosys_forcing_write_restart,  &
+             ocn_tracer_ecosys_update_fesedflux, &
              ocn_tracer_ecosys_init
 
    !--------------------------------------------------------------------
@@ -552,7 +553,8 @@ contains
       ! two dimensional pointers
       !
       real (kind=RKIND), dimension(:), pointer :: &
-         dust_FLUX_IN, PAR_surface, shortWaveHeatFlux, iceFluxDust, iceFraction
+         dust_FLUX_IN, PAR_surface, shortWaveHeatFlux, iceFluxDust, iceFraction, &
+         pocToSedInstant
 
       ! two dimensional arrays
       real (kind=RKIND), dimension(:,:), pointer :: &
@@ -788,6 +790,7 @@ contains
       call mpas_pool_get_array(ecosysAuxiliary, 'PH_PREV_3D', PH_PREV_3D)
       call mpas_pool_get_array(ecosysAuxiliary, 'PH_PREV_ALT_CO2_3D', PH_PREV_ALT_CO2_3D)
       call mpas_pool_get_array(ecosysAuxiliary, 'FESEDFLUX', FESEDFLUX)
+      call mpas_pool_get_array(ecosysAuxiliary, 'pocToSedInstant', pocToSedInstant)
       call mpas_pool_get_array(ecosysAuxiliary, 'dust_FLUX_IN', dust_FLUX_IN)
       call mpas_pool_get_array(ecosysAuxiliary, 'PAR_surface', PAR_surface)
 
@@ -1027,6 +1030,17 @@ contains
 !       call mpas_log_write("WARNING: problem in MARBL interior_tendency_compute", MPAS_LOG_CRIT)
         marbl_instances(1)%StatusLog%labort_marbl = .false.
         call marbl_instances(1)%StatusLog%erase()
+
+! save the POC flux to the sediments (nmol C cm-2 s-1) for the running mean
+! that sets FESEDFLUX; the mean is updated once per time step in
+! ocn_tracer_ecosys_update_fesedflux, since this routine can be called
+! more than once per step
+         if (ecosys_diag_pocToSed_allocatedInMARBL) then
+            pocToSedInstant(iCell) = marbl_instances(1)%interior_tendency_diags% &
+               diags(ecosys_diag_pocToSed_indexInMARBL)%field_2d(column)
+         else
+            pocToSedInstant(iCell) = 0.0_RKIND
+         end if
 
          do iLevel=minLevelCell(iCell),maxLevelCell(iCell)
 
@@ -2131,6 +2145,98 @@ contains
 
 !***********************************************************************
 !
+!  routine ocn_tracer_ecosys_update_fesedflux
+!
+!> \brief   Sets the sedimentary Fe flux from the POC flux to the sediments
+!> \details
+!>  With config_ecosys_fesed_option = 'poc_proportional', this routine is
+!>  called once per time step, after the time integrator. It relaxes
+!>  pocToSedRunningMean toward the POC flux to the sediments from the most
+!>  recent MARBL interior call (pocToSedInstant), with e-folding time
+!>  config_ecosys_fesed_timescale_days, and then sets FESEDFLUX in the
+!>  bottom layer of each column to
+!>
+!>     fe_to_c * scale * pocToSedRunningMean + oxic_flux
+!>
+!>  and to zero in every other layer. All fluxes are in MARBL's CGS units
+!>  (nmol cm-2 s-1). A negative running mean means it has not been
+!>  initialized (for example, a first run with this option, or a restart
+!>  file written without it). It is then initialized so that the first
+!>  updated FESEDFLUX equals the column total of the FESEDFLUX already in
+!>  the model, so existing runs continue smoothly.
+!
+!-----------------------------------------------------------------------
+
+   subroutine ocn_tracer_ecosys_update_fesedflux(domain, dt, err)!{{{
+
+      type (domain_type), intent(inout) :: domain !< Input/Output: domain information
+      real (kind=RKIND), intent(in) :: dt         !< Input: time step (s)
+      integer, intent(out) :: err                 !< Output: error flag
+
+      type (block_type), pointer :: block
+      type (mpas_pool_type), pointer :: meshPool, forcingPool, ecosysAuxiliary
+
+      integer, pointer :: nCellsSolve
+      integer, dimension(:), pointer :: maxLevelCell
+      real (kind=RKIND), dimension(:), pointer :: pocToSedInstant, pocToSedRunningMean
+      real (kind=RKIND), dimension(:,:), pointer :: FESEDFLUX
+
+      real (kind=RKIND) :: weight, feToPoc, columnFlux
+      integer :: iCell
+
+      err = 0
+
+      if (.not. config_use_ecosysTracers) return
+      if (trim(config_ecosys_fesed_option) /= 'poc_proportional') return
+
+      ! fraction of the way the running mean moves toward the new value
+      weight = min(1.0_RKIND, dt / (config_ecosys_fesed_timescale_days * 86400.0_RKIND))
+      feToPoc = config_ecosys_fesed_fe_to_c * config_ecosys_fesed_scale
+
+      block => domain % blocklist
+      do while (associated(block))
+         call mpas_pool_get_subpool(block % structs, 'mesh', meshPool)
+         call mpas_pool_get_subpool(block % structs, 'forcing', forcingPool)
+         call mpas_pool_get_subpool(forcingPool, 'ecosysAuxiliary', ecosysAuxiliary)
+
+         call mpas_pool_get_dimension(meshPool, 'nCellsSolve', nCellsSolve)
+         call mpas_pool_get_array(meshPool, 'maxLevelCell', maxLevelCell)
+         call mpas_pool_get_array(ecosysAuxiliary, 'pocToSedInstant', pocToSedInstant)
+         call mpas_pool_get_array(ecosysAuxiliary, 'pocToSedRunningMean', pocToSedRunningMean)
+         call mpas_pool_get_array(ecosysAuxiliary, 'FESEDFLUX', FESEDFLUX)
+
+         do iCell = 1, nCellsSolve
+            if (maxLevelCell(iCell) < 1) cycle
+
+            ! initialize the running mean from the current flux if needed
+            if (pocToSedRunningMean(iCell) < 0.0_RKIND) then
+               columnFlux = sum(FESEDFLUX(:, iCell))
+               if (feToPoc > 0.0_RKIND) then
+                  pocToSedRunningMean(iCell) = &
+                     max(0.0_RKIND, columnFlux - config_ecosys_fesed_oxic_flux) / feToPoc
+               else
+                  pocToSedRunningMean(iCell) = pocToSedInstant(iCell)
+               end if
+            end if
+
+            pocToSedRunningMean(iCell) = pocToSedRunningMean(iCell) &
+               + weight * (pocToSedInstant(iCell) - pocToSedRunningMean(iCell))
+
+            FESEDFLUX(:, iCell) = 0.0_RKIND
+            FESEDFLUX(maxLevelCell(iCell), iCell) = &
+               feToPoc * max(0.0_RKIND, pocToSedRunningMean(iCell)) &
+               + config_ecosys_fesed_oxic_flux
+         end do
+
+         block => block % next
+      end do
+
+   !--------------------------------------------------------------------
+
+   end subroutine ocn_tracer_ecosys_update_fesedflux!}}}
+
+!***********************************************************************
+!
 !  routine ocn_tracer_ecosys_init
 !
 !> \brief   Initializes ocean surface restoring
@@ -2237,6 +2343,27 @@ contains
       err = 0
 
       if (config_use_ecosysTracers) then
+
+      ! check the sedimentary Fe flux options
+      select case (trim(config_ecosys_fesed_option))
+      case ('file')
+      case ('poc_proportional')
+         if (config_ecosys_fesed_timescale_days <= 0.0_RKIND) then
+            call mpas_log_write('config_ecosys_fesed_timescale_days must be positive', MPAS_LOG_CRIT)
+         end if
+         if (config_ecosys_fesed_fe_to_c < 0.0_RKIND .or. config_ecosys_fesed_scale < 0.0_RKIND .or. &
+             config_ecosys_fesed_oxic_flux < 0.0_RKIND) then
+            call mpas_log_write('config_ecosys_fesed_fe_to_c, config_ecosys_fesed_scale and ' // &
+               'config_ecosys_fesed_oxic_flux must be non-negative', MPAS_LOG_CRIT)
+         end if
+         call mpas_log_write('Sedimentary Fe flux set from the POC flux to the sediments: ' // &
+            'Fe:C = $r, scale = $r, oxic flux = $r nmol cm-2 s-1, time scale = $r days', &
+            realArgs=(/config_ecosys_fesed_fe_to_c, config_ecosys_fesed_scale, &
+                       config_ecosys_fesed_oxic_flux, config_ecosys_fesed_timescale_days/))
+      case default
+         call mpas_log_write("config_ecosys_fesed_option must be 'file' or 'poc_proportional', not '" // &
+            trim(config_ecosys_fesed_option) // "'", MPAS_LOG_CRIT)
+      end select
 
       !
       ! Get tracer group so we can get the number of tracers in it
@@ -2392,6 +2519,13 @@ contains
        logMessage = ' could not find MARBL interior diagnostic index for '//trim(fieldNameForMPAS)
        if (.not. foundIndex) call mpas_log_write(trim(logMessage))
     end do
+
+! the POC-proportional sedimentary Fe flux needs MARBL's pocToSed diagnostic
+    if (trim(config_ecosys_fesed_option) == 'poc_proportional' .and. &
+        .not. ecosys_diag_pocToSed_allocatedInMARBL) then
+       call mpas_log_write("config_ecosys_fesed_option = 'poc_proportional' requires " // &
+          "the MARBL interior diagnostic pocToSed, which is not available", MPAS_LOG_CRIT)
+    end if
 
 ! search for surface diagnostic field indices
     ecosys_surface_forcing_diagnostics_cnt = size(marbl_instances(1)%surface_flux_diags%diags)

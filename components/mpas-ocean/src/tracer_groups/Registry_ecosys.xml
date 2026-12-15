@@ -87,6 +87,26 @@
 			description="if true, read in Fe solubility from the ecosys forcing file"
 			possible_values=".true. or .false."
 		/>
+		<nml_option name="config_ecosys_fesed_option" type="character" default_value="file" units="unitless"
+			description="How the sedimentary Fe flux FESEDFLUX is set. 'file': read from the initial condition or restart file and held fixed. 'poc_proportional': set every time step from a running mean of the model's POC flux to the sediments, FESEDFLUX = config_ecosys_fesed_fe_to_c * config_ecosys_fesed_scale * pocToSedRunningMean + config_ecosys_fesed_oxic_flux, applied in the bottom layer."
+			possible_values="'file' or 'poc_proportional'"
+		/>
+		<nml_option name="config_ecosys_fesed_fe_to_c" type="real" default_value="6.8e-4" units="mol Fe (mol C)^{-1}"
+			description="Ratio of sedimentary Fe release to POC flux to the sediments, used with config_ecosys_fesed_option = 'poc_proportional'. The default follows Elrod et al. (2004)."
+			possible_values="Any non-negative real value"
+		/>
+		<nml_option name="config_ecosys_fesed_scale" type="real" default_value="1.0" units="unitless"
+			description="Scale factor applied to the POC-proportional sedimentary Fe flux, used with config_ecosys_fesed_option = 'poc_proportional'."
+			possible_values="Any non-negative real value"
+		/>
+		<nml_option name="config_ecosys_fesed_oxic_flux" type="real" default_value="0.0" units="nmol Fe cm^{-2} s^{-1}"
+			description="Constant background sedimentary Fe flux added in the bottom layer, used with config_ecosys_fesed_option = 'poc_proportional'. Units are those MARBL uses for FESEDFLUX."
+			possible_values="Any non-negative real value"
+		/>
+		<nml_option name="config_ecosys_fesed_timescale_days" type="real" default_value="365.0" units="days"
+			description="e-folding time scale of the running mean of the POC flux to the sediments, used with config_ecosys_fesed_option = 'poc_proportional'."
+			possible_values="Any positive real value"
+		/>
 	</nml_record>
 
 	<packages>
@@ -714,8 +734,14 @@
 			<var name="PH_PREV_ALT_CO2_3D" type="real" dimensions="nVertLevels nCells Time" units="pH"
 				description="pH (3D) of alternate CO2 from previous timestep"
 			/>
-			<var name="FESEDFLUX" type="real" dimensions="nVertLevels nCells Time" units="mmol Fe m^{-3} m s^{-1}"
-				description="Sedimentary Fe Flux"
+			<var name="FESEDFLUX" type="real" dimensions="nVertLevels nCells Time" units="nmol Fe cm^{-2} s^{-1}"
+				description="Sedimentary Fe Flux, passed to MARBL in its CGS units"
+			/>
+			<var name="pocToSedInstant" type="real" dimensions="nCells Time" units="nmol C cm^{-2} s^{-1}" default_value="0.0"
+				description="POC flux to the sediments from the most recent MARBL interior tendency call, used to update pocToSedRunningMean"
+			/>
+			<var name="pocToSedRunningMean" type="real" dimensions="nCells Time" units="nmol C cm^{-2} s^{-1}" default_value="-1.0"
+				description="Running mean of the POC flux to the sediments, with e-folding time config_ecosys_fesed_timescale_days, used to set FESEDFLUX when config_ecosys_fesed_option = 'poc_proportional'. Negative values mean not yet initialized; it is then initialized from FESEDFLUX."
 			/>
 			<var name="dust_FLUX_IN" type="real" dimensions="nCells Time" units="kg m^{-2} s^{-1}"
 				description="Surface Dust Flux"
@@ -1095,7 +1121,7 @@
 			<var name="ecosys_diag_calcToSed_ALT_CO2" type="real" dimensions="nCells Time" units="mmol C m^{-3} m s^{-1}"
 				description="CaCO3 Flux to Sediments for Alternate CO2"
 			/>
-			<var name="ecosys_diag_pocToSed" type="real" dimensions="nCells Time" units="mmol C m^{-3} m s^{-1}"
+			<var name="ecosys_diag_pocToSed" type="real" dimensions="nCells Time" units="nmol C cm^{-2} s^{-1}"
 				description="POC Flux to Sediments"
 			/>
 			<var name="ecosys_diag_pfeToSed" type="real" dimensions="nCells Time" units="mmol Fe m^{-3} m s^{-1}"

@@ -36,6 +36,7 @@ module ocn_time_integration
    use ocn_time_integration_lts
    use ocn_time_integration_fblts
    use ocn_time_integration_split_ab2
+   use ocn_tracer_ecosys, only: ocn_tracer_ecosys_update_fesedflux
 
 
    implicit none
@@ -123,6 +124,9 @@ module ocn_time_integration
          simulationStartTime_timeType, &! start time in time type
          referenceTime_timeType         ! reference time for Time coordinate
 
+      integer :: &
+         err                            ! error flag
+
       ! End preamble
       !-------------
       ! Begin code
@@ -144,6 +148,11 @@ module ocn_time_integration
       case (timeIntSplitExplicitAB2)
          call ocn_time_integrator_split_ab2(domain, dt)
       end select
+
+      ! Update the sedimentary Fe flux from the running mean of the POC
+      ! flux to the sediments, once per time step (returns immediately
+      ! unless config_ecosys_fesed_option = 'poc_proportional')
+      call ocn_tracer_ecosys_update_fesedflux(domain, dt, err)
 
       ! compute time since start of simulation, in days
       ! time variables stored in diagnostic variables

@@ -3399,6 +3399,46 @@ Valid values: .true. or .false.
 Default: Defined in namelist_defaults.xml
 </entry>
 
+<entry id="config_ecosys_fesed_option" type="char*1024"
+	category="tracer_forcing_ecosysTracers" group="tracer_forcing_ecosysTracers">
+How the sedimentary Fe flux FESEDFLUX is set. 'file': read from the initial condition or restart file and held fixed. 'poc_proportional': set every time step from a running mean of the model's POC flux to the sediments, FESEDFLUX = config_ecosys_fesed_fe_to_c * config_ecosys_fesed_scale * pocToSedRunningMean + config_ecosys_fesed_oxic_flux, applied in the bottom layer.
+
+Valid values: 'file' or 'poc_proportional'
+Default: Defined in namelist_defaults.xml
+</entry>
+
+<entry id="config_ecosys_fesed_fe_to_c" type="real"
+	category="tracer_forcing_ecosysTracers" group="tracer_forcing_ecosysTracers">
+Ratio of sedimentary Fe release to POC flux to the sediments (mol Fe per mol C), used with config_ecosys_fesed_option = 'poc_proportional'. The default follows Elrod et al. (2004).
+
+Valid values: Any non-negative real value
+Default: Defined in namelist_defaults.xml
+</entry>
+
+<entry id="config_ecosys_fesed_scale" type="real"
+	category="tracer_forcing_ecosysTracers" group="tracer_forcing_ecosysTracers">
+Scale factor applied to the POC-proportional sedimentary Fe flux, used with config_ecosys_fesed_option = 'poc_proportional'.
+
+Valid values: Any non-negative real value
+Default: Defined in namelist_defaults.xml
+</entry>
+
+<entry id="config_ecosys_fesed_oxic_flux" type="real"
+	category="tracer_forcing_ecosysTracers" group="tracer_forcing_ecosysTracers">
+Constant background sedimentary Fe flux (nmol Fe cm-2 s-1, the units MARBL uses for FESEDFLUX) added in the bottom layer, used with config_ecosys_fesed_option = 'poc_proportional'.
+
+Valid values: Any non-negative real value
+Default: Defined in namelist_defaults.xml
+</entry>
+
+<entry id="config_ecosys_fesed_timescale_days" type="real"
+	category="tracer_forcing_ecosysTracers" group="tracer_forcing_ecosysTracers">
+e-folding time scale (days) of the running mean of the POC flux to the sediments, used with config_ecosys_fesed_option = 'poc_proportional'.
+
+Valid values: Any positive real value
+Default: Defined in namelist_defaults.xml
+</entry>
+
 
 <!-- tracer_forcing_freshwaterTracers -->
 
